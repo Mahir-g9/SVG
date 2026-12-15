@@ -636,43 +636,35 @@ trainBtn.addEventListener('click', async () => {
 
     while (training) {
       brain.generation++;
-      const swarmSize = 8;
-      let bestCandidate = null;
-      let bestScore = -1;
-
-      // Spawn swarm candidates
+      const swarmSize = 100;
+      let bestCandidate = null, bestScore = -1;
+      const scores = new Float32Array(swarmSize);
+      const candidates = [];
       for (let i = 0; i < swarmSize; i++) {
-        const candWeights = mutateWeights(brain.weights);
-        const svg = buildSVG(null, ctx, w, h, candWeights);
+        const cw = mutateWeights(brain.weights);
+        const svg = buildSVG(null, ctx, w, h, cw);
         const score = await scoreSVG(svg, targetData, w, h);
-        if (score > bestScore) {
-          bestScore = score;
-          bestCandidate = { svg, weights: candWeights };
-        }
+        scores[i] = score;
+        candidates.push({ svg, w: cw, score });
+        if (score > bestScore) { bestScore = score; bestCandidate = candidates[i]; }
         if (!training) break;
       }
-
       if (!bestCandidate) break;
-
-      // Treat / Punish
+      const avgScore = scores.reduce((a,b)=>a+b,0) / swarmSize;
       if (bestScore > brain.bestScore) {
         brain.bestScore = bestScore;
-        brain.weights = bestCandidate.weights;
-        log(`Gen ${brain.generation}: 🍖 TREAT — ${(bestScore*100).toFixed(1)}%`);
+        brain.weights = bestCandidate.w;
+        log(`Gen ${brain.generation}: 🍖 TREAT ${(bestScore*100).toFixed(1)}% | 100-bot avg ${(avgScore*100).toFixed(1)}%`);
       } else {
-        // Punish: nudge back toward previous best slightly
-        brain.weights.simplifyTol *= 0.98;
+        brain.weights.simplifyTol *= 0.99;
         brain.weights.colorThreshold *= 1.01;
-        log(`Gen ${brain.generation}: ⚡ PUNISH — kept ${(brain.bestScore*100).toFixed(1)}% (cand ${(bestScore*100).toFixed(1)}%)`);
+        log(`Gen ${brain.generation}: ⚡ PUNISH ${(brain.bestScore*100).toFixed(1)}% | 100-bot avg ${(avgScore*100).toFixed(1)}%`);
       }
-
       brainDirty = true;
-      saveBrain(true); // save each generation
+      saveBrain(true);
       updateTrainUI();
-
       document.getElementById('trainPreview').innerHTML = bestCandidate.svg;
-
-      await new Promise(r => setTimeout(r, 300));
+      await new Promise(r => setTimeout(r, 150));
     }
   } catch (e) {
     log('Error: ' + e.message);
