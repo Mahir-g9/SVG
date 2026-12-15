@@ -285,54 +285,56 @@ startBtn.addEventListener('click', async () => {
     ctx.drawImage(img, 0, 0, w, h);
     const d = ctx.getImageData(0, 0, w, h).data;
 
-    // 1. Exact RGB hex (no coarse quantization)
     const toHex = (r, g, b) =>
       '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
 
-    // 2. Build pixel grid
+    // 1. Collect exact colors + pick dominant palette (top colors by frequency)
+    const hist = {};
+    for (let i = 0; i < d.length; i += 4) {
+      const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+      hist[k] = (hist[k] || 0) + 1;
+    }
+    const palette = Object.keys(hist)
+      .map(Number)
+      .sort((a, b) => hist[b] - hist[a])
+      .slice(0, 8)
+      .map(k => [(k >> 16) & 255, (k >> 8) & 255, k & 255]);
+
+    // 2. Snap every pixel to nearest palette color (kills AA fringe)
+    const nearest = (r, g, b) => {
+      let best = palette[0], bestD = Infinity;
+      for (const p of palette) {
+        const dr = r - p[0], dg = g - p[1], db = b - p[2];
+        const dist = dr * dr + dg * dg + db * db;
+        if (dist < bestD) { bestD = dist; best = p; }
+      }
+      return toHex(best[0], best[1], best[2]);
+    };
+
     const grid = [];
     for (let y = 0; y < h; y++) {
       const row = new Array(w);
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
-        row[x] = toHex(d[i], d[i + 1], d[i + 2]);
+        row[x] = nearest(d[i], d[i + 1], d[i + 2]);
       }
       grid.push(row);
     }
 
-    // 3. Strip 1px antialiased halo: pick each pixel's color by majority
-    //    among its 3x3 neighbors, so blended edge pixels snap to the real fill.
-    const clean = grid.map(r => r.slice());
-    for (let y = 1; y < h - 1; y++) {
-      for (let x = 1; x < w - 1; x++) {
-        const counts = {};
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            const k = grid[y + dy][x + dx];
-            counts[k] = (counts[k] || 0) + 1;
-          }
-        }
-        let best = clean[y][x], bestN = 0;
-        for (const k in counts) if (counts[k] > bestN) { best = k; bestN = counts[k]; }
-        // only override if strongly blended (not a clean majority)
-        if (bestN >= 6) clean[y][x] = best;
-      }
-    }
-
-    // 4. Merge identical pixels vertically into rects (run-length per column)
+    // 3. Merge identical pixels into rects
     const used = Array.from({ length: h }, () => new Uint8Array(w));
     const rects = [];
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         if (used[y][x]) continue;
-        const col = clean[y][x];
+        const col = grid[y][x];
         let x2 = x;
-        while (x2 < w && !used[y][x2] && clean[y][x2] === col) x2++;
+        while (x2 < w && !used[y][x2] && grid[y][x2] === col) x2++;
         let y2 = y + 1;
         while (y2 < h) {
           let ok = true;
           for (let xx = x; xx < x2; xx++) {
-            if (used[y2][xx] || clean[y2][xx] !== col) { ok = false; break; }
+            if (used[y2][xx] || grid[y2][xx] !== col) { ok = false; break; }
           }
           if (!ok) break;
           y2++;
