@@ -274,12 +274,12 @@
 // ============================================================
 const BRAIN_KEY = 'svgmaker_ai_v1';
 const DEFAULT_WEIGHTS = {
-  colorThreshold: 900,
-  simplifyTol: 1.5,
-  smooth: 1,
-  swarm: 100,
+  colorThreshold: 1100,
+  simplifyTol: 3.2,
+  smooth: 2,
+  swarm: 500,
   paletteMax: 8,
-  fillHoles: 0,
+  fillHoles: 1,
   sharpen: 0,
   forceDark: 0,
   bgSnap: 0
@@ -394,33 +394,37 @@ async function imageToCanvas(img, maxSide = 512) {
 
 function buildSVG(imgCanvas, ctx, w, h, weights) {
   const d = ctx.getImageData(0, 0, w, h).data;
-
-  // 1. Optional background snap (flatten corners/outermost pixels)
   const bgR = d[0], bgG = d[1], bgB = d[2];
 
-  // 2. Palette with merge threshold
+  // Quantize slightly before histogram so gradients don't fragment into micro-blobs
   const hist = new Map();
   for (let i = 0; i < d.length; i += 4) {
     let r = d[i], g = d[i+1], b = d[i+2];
     if (weights.bgSnap > 0.5) {
       const distBg = (r-bgR)**2 + (g-bgG)**2 + (b-bgB)**2;
-      if (distBg < 2500) { r = bgR; g = bgG; b = bgB; }
+      if (distBg < 2800) { r = bgR; g = bgG; b = bgB; }
     }
-    const k = (r << 16) | (g << 8) | b;
+    const qr = (r >> 2) << 2;
+    const qg = (g >> 2) << 2;
+    const qb = (b >> 2) << 2;
+    const k = (qr << 16) | (qg << 8) | qb;
     hist.set(k, (hist.get(k) || 0) + 1);
   }
+
   const sorted = [...hist.entries()].sort((a, b) => b[1] - a[1]);
   const palette = [];
-  const thresh = weights.colorThreshold;
+  const thresh = Math.max(150, weights.colorThreshold);
+  const maxCols = Math.max(2, Math.min(16, Math.round(weights.paletteMax)));
+
   for (const [k] of sorted) {
     const r = (k >> 16) & 255, g = (k >> 8) & 255, b = k & 255;
     if (!palette.some(p => (r-p[0])**2 + (g-p[1])**2 + (b-p[2])**2 < thresh)) {
       palette.push([r, g, b]);
-      if (palette.length >= weights.paletteMax) break;
+      if (palette.length >= maxCols) break;
     }
   }
+  if (!palette.length) palette.push([bgR, bgG, bgB]);
 
-  // 3. Labels
   const labels = new Int16Array(w * h);
   for (let i = 0, p = 0; i < d.length; i += 4, p++) {
     const r = d[i], g = d[i+1], b = d[i+2];
@@ -433,40 +437,44 @@ function buildSVG(imgCanvas, ctx, w, h, weights) {
     labels[p] = best;
   }
 
-  // 4. Optional hole-fill / morphological close on dark regions
+  // Majority cleanup so tiny single-pixel noise doesn't create jagged islands
   if (weights.fillHoles > 0.5) {
     const copy = labels.slice();
-    for (let y = 1; y < h-1; y++) {
-      for (let x = 1; x < w-1; x++) {
-        const idx = y*w + x;
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = y * w + x;
         const n = [copy[idx-1], copy[idx+1], copy[idx-w], copy[idx+w]];
         const same = n.filter(v => v === copy[idx]).length;
         if (same <= 1) {
-          // isolated pixel -> snap to most common neighbor
-          const counts = {};
-          for (const v of n) counts[v] = (counts[v] || 0) + 1;
-          labels[idx] = +Object.entries(counts).sort((a,b)=>b[1]-a[1])[0][0];
+          const counts = new Map();
+          for (const v of n) counts.set(v, (counts.get(v) || 0) + 1);
+          let topLabel = copy[idx], topCount = -1;
+          for (const [lbl, cnt] of counts.entries()) {
+            if (cnt > topCount) { topCount = cnt; topLabel = lbl; }
+          }
+          labels[idx] = topLabel;
         }
       }
     }
   }
 
-  const toHex = (r,g,b) => '#' + ((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
+  const toHex = (r, g, b) =>
+    '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
 
   function traceContours(mask) {
     const edges = new Map();
-    const addEdge = (x1,y1,x2,y2) => {
+    const addEdge = (x1, y1, x2, y2) => {
       const k = `${x1},${y1}`;
       if (!edges.has(k)) edges.set(k, []);
-      edges.get(k).push([x2,y2]);
+      edges.get(k).push([x2, y2]);
     };
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        if (!mask[y*w+x]) continue;
-        if (y === 0 || !mask[(y-1)*w+x]) addEdge(x, y, x+1, y);
-        if (x === w-1 || !mask[y*w+x+1]) addEdge(x+1, y, x+1, y+1);
-        if (y === h-1 || !mask[(y+1)*w+x]) addEdge(x+1, y+1, x, y+1);
-        if (x === 0 || !mask[y*w+x-1]) addEdge(x, y+1, x, y);
+        if (!mask[y * w + x]) continue;
+        if (y === 0 || !mask[(y - 1) * w + x]) addEdge(x, y, x + 1, y);
+        if (x === w - 1 || !mask[y * w + x + 1]) addEdge(x + 1, y, x + 1, y + 1);
+        if (y === h - 1 || !mask[(y + 1) * w + x]) addEdge(x + 1, y + 1, x, y + 1);
+        if (x === 0 || !mask[y * w + x - 1]) addEdge(x, y + 1, x, y);
       }
     }
     const contours = [];
@@ -476,7 +484,7 @@ function buildSVG(imgCanvas, ctx, w, h, weights) {
       let cx = sx, cy = sy;
       const pts = [[cx, cy]];
       let guard = 0;
-      while (guard++ < 50000) {
+      while (guard++ < 60000) {
         const k = `${cx},${cy}`;
         const arr = edges.get(k);
         if (!arr || !arr.length) break;
@@ -489,6 +497,51 @@ function buildSVG(imgCanvas, ctx, w, h, weights) {
       if (pts.length >= 4) contours.push(pts);
     }
     return contours;
+  }
+
+  // Average neighboring contour vertices to eliminate 90-degree pixel stair-steps
+  function smoothVertices(pts, passes) {
+    let cur = pts.map(p => [p[0], p[1]]);
+    const n = cur.length;
+    if (n < 4 || passes <= 0) return cur;
+    for (let p = 0; p < passes; p++) {
+      const next = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const prev = cur[(i - 1 + n) % n];
+        const mid = cur[i];
+        const nxt = cur[(i + 1) % n];
+        next[i] = [
+          +(0.25 * prev[0] + 0.5 * mid[0] + 0.25 * nxt[0]).toFixed(2),
+          +(0.25 * prev[1] + 0.5 * mid[1] + 0.25 * nxt[1]).toFixed(2)
+        ];
+      }
+      cur = next;
+    }
+    return cur;
+  }
+
+  // Chaikin corner cutting for silky vector curves without pixel-block edges
+  function chaikin(pts, iterations) {
+    let cur = pts;
+    for (let iter = 0; iter < iterations; iter++) {
+      if (cur.length < 3) break;
+      const out = [];
+      const len = cur.length;
+      for (let i = 0; i < len; i++) {
+        const a = cur[i];
+        const b = cur[(i + 1) % len];
+        out.push([
+          +(0.75 * a[0] + 0.25 * b[0]).toFixed(2),
+          +(0.75 * a[1] + 0.25 * b[1]).toFixed(2)
+        ]);
+        out.push([
+          +(0.25 * a[0] + 0.75 * b[0]).toFixed(2),
+          +(0.25 * a[1] + 0.75 * b[1]).toFixed(2)
+        ]);
+      }
+      cur = out;
+    }
+    return cur;
   }
 
   function simplify(pts, tol) {
@@ -523,36 +576,46 @@ function buildSVG(imgCanvas, ctx, w, h, weights) {
     return out;
   }
 
-  function toSmoothPath(pts) {
+  function toHDVectorPath(pts) {
     if (pts.length < 3) return '';
     if (weights.sharpen > 0.5) {
-      return 'M' + pts.map(p => `${p[0]} ${p[1]}`).join('L') + 'Z';
+      return 'M' + pts.map(p => `${p[0]} ${p[1]}`).join(' L') + ' Z';
     }
-    let p = `M${pts[0][0]} ${pts[0][1]}`;
-    for (let i = 1; i < pts.length; i++) {
-      const p0 = pts[i-1], p1 = pts[i];
-      const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
-      if (i === 1) p += ` L${p1[0]} ${p1[1]}`;
-      else p += ` Q${p0[0]} ${p0[1]} ${mx} ${my}`;
+    const curvePts = chaikin(pts, 2);
+    let dStr = `M${curvePts[0][0]} ${curvePts[0][1]}`;
+    for (let i = 1; i < curvePts.length; i++) {
+      const p0 = curvePts[i - 1];
+      const p1 = curvePts[i];
+      const mx = +((p0[0] + p1[0]) * 0.5).toFixed(2);
+      const my = +((p0[1] + p1[1]) * 0.5).toFixed(2);
+      dStr += ` Q${p0[0]} ${p0[1]} ${mx} ${my}`;
     }
-    return p + ' Z';
+    return dStr + ' Z';
   }
 
+  const minArea = Math.max(12, Math.round((w * h) * 0.0012));
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" shape-rendering="geometricPrecision">`;
+
   for (let pi = 0; pi < palette.length; pi++) {
     const mask = new Uint8Array(w * h);
     let count = 0;
-    for (let i = 0; i < w * h; i++) if (labels[i] === pi) { mask[i] = 1; count++; }
-    if (count < 8) continue;
+    for (let i = 0; i < w * h; i++) {
+      if (labels[i] === pi) { mask[i] = 1; count++; }
+    }
+    if (count < minArea) continue;
     const contours = traceContours(mask);
     const color = toHex(palette[pi][0], palette[pi][1], palette[pi][2]);
     let dPath = '';
     for (const cpts of contours) {
-      const simp = simplify(cpts, weights.simplifyTol);
+      if (cpts.length < 6) continue;
+      const sm = smoothVertices(cpts, Math.max(1, Math.min(4, Math.round(weights.smooth || 2))));
+      const simp = simplify(sm, Math.max(1.2, weights.simplifyTol));
       if (simp.length < 3) continue;
-      dPath += toSmoothPath(simp) + ' ';
+      dPath += toHDVectorPath(simp) + ' ';
     }
-    if (dPath) svg += `<path d="${dPath}" fill="${color}" fill-rule="evenodd"/>`;
+    if (dPath.trim()) {
+      svg += `<path d="${dPath.trim()}" fill="${color}" fill-rule="evenodd"/>`;
+    }
   }
   svg += '</svg>';
   return svg;
@@ -647,14 +710,36 @@ updateTrainUI();
 function mutateWeights(base) {
   const w = { ...base };
   const r = () => Math.random();
-  if (r() < 0.35) w.colorThreshold = Math.max(100, Math.min(5000, w.colorThreshold + (r()-0.5)*400));
-  if (r() < 0.35) w.simplifyTol = Math.max(0.2, Math.min(6, w.simplifyTol + (r()-0.5)*1.2));
-  if (r() < 0.25) w.paletteMax = Math.max(2, Math.min(16, Math.round(w.paletteMax + (r()-0.5)*3)));
-  // Structural mutations:
+  if (r() < 0.45) w.colorThreshold = Math.max(200, Math.min(6000, w.colorThreshold + (r() - 0.5) * 600));
+  if (r() < 0.45) w.simplifyTol = Math.max(1.2, Math.min(8.5, w.simplifyTol + (r() - 0.5) * 1.6));
+  if (r() < 0.35) w.smooth = Math.max(1, Math.min(4, Math.round(w.smooth + (r() - 0.5) * 2)));
+  if (r() < 0.30) w.paletteMax = Math.max(2, Math.min(14, Math.round(w.paletteMax + (r() - 0.5) * 4)));
   if (r() < 0.25) w.fillHoles = w.fillHoles > 0.5 ? 0 : 1;
-  if (r() < 0.25) w.sharpen = w.sharpen > 0.5 ? 0 : 1;
+  if (r() < 0.20) w.sharpen = w.sharpen > 0.5 ? 0 : 1;
   if (r() < 0.25) w.bgSnap = w.bgSnap > 0.5 ? 0 : 1;
+  w.swarm = 500;
   return w;
+}
+
+function evalSvgOnce(svgStr, scoreCanvas, scoreCtx, targetData, w, h) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      scoreCtx.clearRect(0, 0, w, h);
+      scoreCtx.drawImage(img, 0, 0, w, h);
+      const d = scoreCtx.getImageData(0, 0, w, h).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        sum += Math.abs(d[i] - targetData[i])
+             + Math.abs(d[i + 1] - targetData[i + 1])
+             + Math.abs(d[i + 2] - targetData[i + 2]);
+      }
+      const max = (d.length / 4) * 3 * 255;
+      resolve(Math.max(0, 1 - sum / max));
+    };
+    img.onerror = () => resolve(0);
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
+  });
 }
 
 trainBtn.addEventListener('click', async () => {
@@ -667,42 +752,58 @@ trainBtn.addEventListener('click', async () => {
     const img = new Image();
     img.src = URL.createObjectURL(trainFile);
     await img.decode();
-    const { ctx, w, h } = await imageToCanvas(img, 128);
+    // 256px max side for sharper vector boundaries on CPU while keeping 500-bot swarm fast
+    const { ctx, w, h } = await imageToCanvas(img, 256);
     const targetData = ctx.getImageData(0, 0, w, h).data;
 
-    log(`Training started on ${w}x${h} canvas...`);
+    const scoreCanvas = document.createElement('canvas');
+    scoreCanvas.width = w;
+    scoreCanvas.height = h;
+    const scoreCtx = scoreCanvas.getContext('2d', { willReadFrequently: true });
+
+    const swarmSize = 500;
+    const batchSize = 25;
+    log(`500-bot CPU swarm started on ${w}x${h} target...`);
 
     while (training) {
       brain.generation++;
-      const swarmSize = 100;
       let bestCandidate = null, bestScore = -1;
       const scores = new Float32Array(swarmSize);
-      const candidates = [];
+
       for (let i = 0; i < swarmSize; i++) {
+        if (!training) break;
         const cw = mutateWeights(brain.weights);
         const svg = buildSVG(null, ctx, w, h, cw);
-        const score = await scoreSVG(svg, targetData, w, h);
+        const score = await evalSvgOnce(svg, scoreCanvas, scoreCtx, targetData, w, h);
         scores[i] = score;
-        candidates.push({ svg, w: cw, score });
-        if (score > bestScore) { bestScore = score; bestCandidate = candidates[i]; }
-        if (!training) break;
+        if (score > bestScore) {
+          bestScore = score;
+          bestCandidate = { svg, w: cw, score };
+        }
+        // Yield every batchSize bots so mobile UI stays responsive
+        if ((i + 1) % batchSize === 0) {
+          await new Promise(r => setTimeout(r, 0));
+        }
       }
-      if (!bestCandidate) break;
-      const avgScore = scores.reduce((a,b)=>a+b,0) / swarmSize;
+
+      if (!bestCandidate || !training) break;
+      const avgScore = scores.reduce((a, b) => a + b, 0) / swarmSize;
+
       if (bestScore > brain.bestScore) {
         brain.bestScore = bestScore;
         brain.weights = bestCandidate.w;
-        log(`Gen ${brain.generation}: 🍖 TREAT ${(bestScore*100).toFixed(1)}% | 100-bot avg ${(avgScore*100).toFixed(1)}%`);
+        log(`Gen ${brain.generation}: 🍖 TREAT ${(bestScore * 100).toFixed(1)}% | 500-bot avg ${(avgScore * 100).toFixed(1)}%`);
       } else {
-        brain.weights.simplifyTol *= 0.99;
-        brain.weights.colorThreshold *= 1.01;
-        log(`Gen ${brain.generation}: ⚡ PUNISH ${(brain.bestScore*100).toFixed(1)}% | 100-bot avg ${(avgScore*100).toFixed(1)}%`);
+        brain.weights.simplifyTol = Math.min(8.5, brain.weights.simplifyTol * 1.01);
+        brain.weights.colorThreshold = Math.min(6000, brain.weights.colorThreshold * 1.01);
+        log(`Gen ${brain.generation}: ⚡ PUNISH ${(brain.bestScore * 100).toFixed(1)}% | 500-bot avg ${(avgScore * 100).toFixed(1)}%`);
       }
+
       brainDirty = true;
       saveBrain(true);
       updateTrainUI();
       document.getElementById('trainPreview').innerHTML = bestCandidate.svg;
-      await new Promise(r => setTimeout(r, 150));
+      await new Promise(r => setTimeout(r, 50));
     }
   } catch (e) {
     log('Error: ' + e.message);
