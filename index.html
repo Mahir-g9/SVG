@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SVG Maker</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #111827;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+    --panel: #f9fafb;
+    --accent: #3b82f6;
+    --accent-fg: #ffffff;
+    --code-bg: #0f172a;
+    --code-fg: #e2e8f0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115;
+      --fg: #e6e6e6;
+      --muted: #9aa4b2;
+      --border: #2a2f3a;
+      --panel: #171a21;
+      --accent: #60a5fa;
+      --accent-fg: #0b1220;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { min-height: 100vh; padding-bottom: 32px; }
+
+  /* ── Header ─────────────────────────── */
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 16px;
+    position: sticky; top: 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    z-index: 10;
+  }
+  .menu-btn {
+    width: 40px; height: 40px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--panel);
+    color: var(--fg);
+    font-size: 1.1rem;
+    display: grid; place-items: center;
+    cursor: pointer;
+    transition: transform 0.1s;
+  }
+  .menu-btn:active { transform: scale(0.96); }
+  header h1 {
+    font-size: 1rem; font-weight: 600;
+    margin: 0; letter-spacing: -0.01em;
+  }
+
+  /* ── Layout ─────────────────────────── */
+  main {
+    padding: 16px;
+    max-width: 720px;
+    margin: 0 auto;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+
+  /* ── Upload box ─────────────────────── */
+  .upload {
+    position: relative;
+    border: 1.5px dashed var(--border);
+    border-radius: 14px;
+    background: var(--panel);
+    padding: 28px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .upload:hover, .upload:focus-within { border-color: var(--accent); }
+  .upload input { display: none; }
+  .upload .icon { font-size: 1.8rem; margin-bottom: 6px; opacity: 0.7; }
+  .upload .label { font-size: 0.9rem; font-weight: 500; }
+  .upload .hint { font-size: 0.75rem; color: var(--muted); margin-top: 4px; }
+
+  /* ── Start button ───────────────────── */
+  .start-btn {
+    width: 100%; padding: 14px;
+    border: none; border-radius: 12px;
+    background: var(--accent); color: var(--accent-fg);
+    font-size: 0.95rem; font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.2s, transform 0.1s;
+  }
+  .start-btn:active { transform: scale(0.99); }
+  .start-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* ── Tabs toggle ────────────────────── */
+  .tabs {
+    position: relative;
+    display: grid; grid-template-columns: 1fr 1fr;
+    background: #1f2937;
+    border-radius: 12px;
+    padding: 4px;
+    height: 48px;
+    user-select: none;
+  }
+  .indicator {
+    position: absolute;
+    top: 4px; left: 4px;
+    width: calc(50% - 4px);
+    height: calc(100% - 8px);
+    background: #ffffff;
+    border-radius: 8px;
+    transition: transform 0.3s cubic-bezier(.4,0,.2,1);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+  }
+  .tabs[data-active="code"] .indicator { transform: translateX(100%); }
+  .tab {
+    position: relative; z-index: 1;
+    background: transparent; border: none;
+    color: #9ca3af;
+    font-size: 0.88rem; font-weight: 600;
+    cursor: pointer;
+    transition: color 0.3s;
+    display: grid; place-items: center;
+  }
+  .tab.active { color: #111827; }
+
+  /* ── Output box ─────────────────────── */
+  .output {
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--panel);
+    overflow: hidden;
+  }
+  .panel {
+    position: absolute; inset: 0;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.3s ease;
+  }
+  .panel.active {
+    position: relative;
+    opacity: 1; pointer-events: auto;
+    min-height: 280px;
+  }
+
+  /* Preview panel */
+  .preview-panel {
+    display: grid; place-items: center;
+    padding: 16px;
+  }
+  .preview-panel .placeholder {
+    color: var(--muted);
+    font-size: 0.85rem;
+    text-align: center;
+  }
+  .preview-panel svg { max-width: 100%; max-height: 380px; }
+
+  /* Code panel */
+  .code-panel { display: block; padding: 0; }
+  .code-panel .copy-btn {
+    position: absolute; top: 10px; right: 10px; z-index: 2;
+    padding: 6px 12px;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    background: #1e293b; color: #e2e8f0;
+    font-size: 0.75rem; font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+  }
+  .code-panel .copy-btn:hover { background: #334155; }
+  .code-panel .copy-btn.copied {
+    background: #16a34a; border-color: #16a34a; color: #fff;
+  }
+  .code-panel pre {
+    margin: 0;
+    padding: 44px 16px 16px;
+    background: var(--code-bg);
+    color: var(--code-fg);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.75rem;
+    line-height: 1.55;
+    overflow: auto;
+    max-height: 420px;
+    min-height: 280px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <button class="menu-btn" aria-label="Menu">☰</button>
+  <h1>SVG Maker</h1>
+</header>
+
+<main>
+  <label class="upload">
+    <input type="file" accept="image/*">
+    <div class="icon">🖼️</div>
+    <div class="label">Upload image</div>
+    <div class="hint">PNG · JPG · WebP</div>
+  </label>
+
+  <button class="start-btn" id="start" disabled>Start</button>
+
+  <div class="tabs" data-active="preview">
+    <div class="indicator"></div>
+    <button class="tab active" data-tab="preview">Preview</button>
+    <button class="tab" data-tab="code">SVG Code</button>
+  </div>
+
+  <div class="output">
+    <div class="panel preview-panel active">
+      <div class="placeholder">SVG result will appear here</div>
+    </div>
+    <div class="panel code-panel">
+      <button class="copy-btn" id="copy">Copy</button>
+      <pre><code id="code">&lt;svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"&gt;
+  &lt;rect width="100" height="100" fill="#3b82f6"/&gt;
+  &lt;circle cx="50" cy="50" r="20" fill="#ffffff"/&gt;
+&lt;/svg&gt;</code></pre>
+    </div>
+  </div>
+</main>
+
+<script>
+  // ── Tab toggle ───────────────────────
+  const tabs = document.querySelector('.tabs');
+  const tabButtons = document.querySelectorAll('.tab');
+  const panels = document.querySelectorAll('.panel');
+
+  tabButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      tabs.dataset.active = target;
+      tabButtons.forEach(b => b.classList.toggle('active', b === btn));
+      panels.forEach(p => {
+        p.classList.toggle('active', p.classList.contains(target + '-panel'));
+      });
+    });
+  });
+
+  // ── Enable Start when a file is picked ──
+  const fileInput = document.querySelector('.upload input');
+  const startBtn = document.getElementById('start');
+  fileInput.addEventListener('change', () => {
+    startBtn.disabled = !fileInput.files.length;
+  });
+
+  // ── Copy button ──────────────────────
+  const copyBtn = document.getElementById('copy');
+  const codeEl = document.getElementById('code');
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(codeEl.textContent);
+      copyBtn.textContent = 'Copied';
+      copyBtn.classList.add('copied');
+      setTimeout(() => {
+        copyBtn.textContent = 'Copy';
+        copyBtn.classList.remove('copied');
+      }, 1500);
+    } catch {
+      copyBtn.textContent = 'Failed';
+      setTimeout(() => copyBtn.textContent = 'Copy', 1500);
+    }
+  });
+</script>
+</body>
+</html>
