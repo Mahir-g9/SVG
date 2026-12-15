@@ -204,12 +204,15 @@
 </header>
 
 <main>
-  <label class="upload">
-    <input type="file" accept="image/*">
+  <label class="upload" id="uploadBox">
+  <input type="file" accept="image/*" id="fileInput">
+  <div id="uploadIdle">
     <div class="icon">🖼️</div>
     <div class="label">Upload image</div>
     <div class="hint">PNG · JPG · WebP</div>
-  </label>
+  </div>
+  <img id="uploadThumb" style="display:none;max-width:100%;max-height:140px;border-radius:8px;margin:0 auto;">
+</label>
 
   <button class="start-btn" id="start" disabled>Start</button>
 
@@ -234,46 +237,32 @@
 </main>
 
 <script>
-  // ── Tab toggle ───────────────────────
-  const tabs = document.querySelector('.tabs');
-  const tabButtons = document.querySelectorAll('.tab');
-  const panels = document.querySelectorAll('.panel');
-
-  tabButtons.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const target = btn.dataset.tab;
-      tabs.dataset.active = target;
-      tabButtons.forEach(b => b.classList.toggle('active', b === btn));
-      panels.forEach(p => {
-        p.classList.toggle('active', p.classList.contains(target + '-panel'));
-      });
-    });
-  });
-
-  // ── Enable Start when a file is picked ──
-  const fileInput = document.querySelector('.upload input');
-  const startBtn = document.getElementById('start');
-  fileInput.addEventListener('change', () => {
-    startBtn.disabled = !fileInput.files.length;
-  });
-
-  // ── Copy button ──────────────────────
-  const copyBtn = document.getElementById('copy');
-  const codeEl = document.getElementById('code');
-  copyBtn.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(codeEl.textContent);
-      copyBtn.textContent = 'Copied';
-      copyBtn.classList.add('copied');
-      setTimeout(() => {
-        copyBtn.textContent = 'Copy';
-        copyBtn.classList.remove('copied');
-      }, 1500);
-    } catch {
-      copyBtn.textContent = 'Failed';
-      setTimeout(() => copyBtn.textContent = 'Copy', 1500);
-    }
-  });
+const tabs = document.querySelector('.tabs');
+const tabButtons = document.querySelectorAll('.tab');
+const panels = document.querySelectorAll('.panel');
+tabButtons.forEach(btn => btn.addEventListener('click', () => {
+  tabs.dataset.active = btn.dataset.tab;
+  tabButtons.forEach(b => b.classList.toggle('active', b === btn));
+  panels.forEach(p => p.classList.toggle('active', p.classList.contains(btn.dataset.tab + '-panel')));
+}));
+const fi = document.getElementById('fileInput');
+const thumb = document.getElementById('uploadThumb');
+const idle = document.getElementById('uploadIdle');
+const startBtn = document.getElementById('start');
+fi.addEventListener('change', () => {
+  const f = fi.files[0];
+  if (!f) return;
+  thumb.src = URL.createObjectURL(f);
+  thumb.style.display = 'block';
+  idle.style.display = 'none';
+  startBtn.disabled = false;
+});
+document.getElementById('copy').addEventListener('click', async () => {
+  const btn = document.getElementById('copy');
+  await navigator.clipboard.writeText(document.getElementById('code').textContent);
+  btn.textContent = 'Copied';
+  setTimeout(() => btn.textContent = 'Copy', 1500);
+});
 </script>
 </body>
 </html>
