@@ -275,10 +275,14 @@
 const BRAIN_KEY = 'svgmaker_ai_v1';
 const DEFAULT_WEIGHTS = {
   colorThreshold: 900,
-  simplifyTol: 1.2,
+  simplifyTol: 1.5,
   smooth: 1,
-  swarm: 8,
-  paletteMax: 12
+  swarm: 100,
+  paletteMax: 8,
+  fillHoles: 0,
+  sharpen: 0,
+  forceDark: 0,
+  bgSnap: 0
 };
 let brain = loadBrain();
 let brainDirty = false;
@@ -391,10 +395,18 @@ async function imageToCanvas(img, maxSide = 512) {
 function buildSVG(imgCanvas, ctx, w, h, weights) {
   const d = ctx.getImageData(0, 0, w, h).data;
 
-  // Palette
+  // 1. Optional background snap (flatten corners/outermost pixels)
+  const bgR = d[0], bgG = d[1], bgB = d[2];
+
+  // 2. Palette with merge threshold
   const hist = new Map();
   for (let i = 0; i < d.length; i += 4) {
-    const k = (d[i] << 16) | (d[i+1] << 8) | d[i+2];
+    let r = d[i], g = d[i+1], b = d[i+2];
+    if (weights.bgSnap > 0.5) {
+      const distBg = (r-bgR)**2 + (g-bgG)**2 + (b-bgB)**2;
+      if (distBg < 2500) { r = bgR; g = bgG; b = bgB; }
+    }
+    const k = (r << 16) | (g << 8) | b;
     hist.set(k, (hist.get(k) || 0) + 1);
   }
   const sorted = [...hist.entries()].sort((a, b) => b[1] - a[1]);
@@ -408,7 +420,7 @@ function buildSVG(imgCanvas, ctx, w, h, weights) {
     }
   }
 
-  // Labels
+  // 3. Labels
   const labels = new Int16Array(w * h);
   for (let i = 0, p = 0; i < d.length; i += 4, p++) {
     const r = d[i], g = d[i+1], b = d[i+2];
@@ -419,6 +431,24 @@ function buildSVG(imgCanvas, ctx, w, h, weights) {
       if (dist < bestD) { bestD = dist; best = j; }
     }
     labels[p] = best;
+  }
+
+  // 4. Optional hole-fill / morphological close on dark regions
+  if (weights.fillHoles > 0.5) {
+    const copy = labels.slice();
+    for (let y = 1; y < h-1; y++) {
+      for (let x = 1; x < w-1; x++) {
+        const idx = y*w + x;
+        const n = [copy[idx-1], copy[idx+1], copy[idx-w], copy[idx+w]];
+        const same = n.filter(v => v === copy[idx]).length;
+        if (same <= 1) {
+          // isolated pixel -> snap to most common neighbor
+          const counts = {};
+          for (const v of n) counts[v] = (counts[v] || 0) + 1;
+          labels[idx] = +Object.entries(counts).sort((a,b)=>b[1]-a[1])[0][0];
+        }
+      }
+    }
   }
 
   const toHex = (r,g,b) => '#' + ((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
@@ -495,6 +525,9 @@ function buildSVG(imgCanvas, ctx, w, h, weights) {
 
   function toSmoothPath(pts) {
     if (pts.length < 3) return '';
+    if (weights.sharpen > 0.5) {
+      return 'M' + pts.map(p => `${p[0]} ${p[1]}`).join('L') + 'Z';
+    }
     let p = `M${pts[0][0]} ${pts[0][1]}`;
     for (let i = 1; i < pts.length; i++) {
       const p0 = pts[i-1], p1 = pts[i];
@@ -613,9 +646,14 @@ updateTrainUI();
 
 function mutateWeights(base) {
   const w = { ...base };
-  w.colorThreshold = Math.max(100, Math.min(4000, w.colorThreshold + (Math.random() - 0.5) * 200));
-  w.simplifyTol = Math.max(0.3, Math.min(4, w.simplifyTol + (Math.random() - 0.5) * 0.4));
-  w.paletteMax = Math.max(2, Math.min(24, Math.round(w.paletteMax + (Math.random() - 0.5) * 2)));
+  const r = () => Math.random();
+  if (r() < 0.35) w.colorThreshold = Math.max(100, Math.min(5000, w.colorThreshold + (r()-0.5)*400));
+  if (r() < 0.35) w.simplifyTol = Math.max(0.2, Math.min(6, w.simplifyTol + (r()-0.5)*1.2));
+  if (r() < 0.25) w.paletteMax = Math.max(2, Math.min(16, Math.round(w.paletteMax + (r()-0.5)*3)));
+  // Structural mutations:
+  if (r() < 0.25) w.fillHoles = w.fillHoles > 0.5 ? 0 : 1;
+  if (r() < 0.25) w.sharpen = w.sharpen > 0.5 ? 0 : 1;
+  if (r() < 0.25) w.bgSnap = w.bgSnap > 0.5 ? 0 : 1;
   return w;
 }
 
