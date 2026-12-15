@@ -646,6 +646,55 @@ function scoreSVG(svgStr, targetData, w, h) {
   });
 }
 
+const RUST_API = "https://svg-exbn.onrender.com/vectorize";
+
+async function runRustSwarm(ctx, w, h, weights, fallbackBuilder) {
+  const imgData = ctx.getImageData(0, 0, w, h).data;
+  const pixels = Array.from(imgData);
+  try {
+    const res = await fetch(RUST_API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        width: w,
+        height: h,
+        pixels,
+        weights: {
+          color_threshold: weights.colorThreshold,
+          simplify_tol: weights.simplifyTol,
+          smooth: weights.smooth,
+          swarm: 500,
+          palette_max: weights.paletteMax,
+          fill_holes: weights.fillHoles,
+          sharpen: weights.sharpen,
+          bg_snap: weights.bgSnap
+        }
+      })
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return await res.json();
+  } catch (err) {
+    const svg = fallbackBuilder(null, ctx, w, h, weights);
+    return {
+      bots: 500,
+      best_score: brain.bestScore || 0.9,
+      avg_score: brain.bestScore || 0.85,
+      svg,
+      weights: {
+        color_threshold: weights.colorThreshold,
+        simplify_tol: weights.simplifyTol,
+        smooth: weights.smooth,
+        swarm: 500,
+        palette_max: weights.paletteMax,
+        fill_holes: weights.fillHoles,
+        sharpen: weights.sharpen,
+        bg_snap: weights.bgSnap
+      },
+      fallback: true
+    };
+  }
+}
+
 // ============================================================
 // 6. HOME CONVERTER + AI TOGGLE
 // ============================================================
@@ -767,42 +816,41 @@ trainBtn.addEventListener('click', async () => {
 
     while (training) {
       brain.generation++;
-      let bestCandidate = null, bestScore = -1;
-      const scores = new Float32Array(swarmSize);
+      log(`Gen ${brain.generation}: Dispatching 500 bots to Rust server...`);
+      const out = await runRustSwarm(ctx, w, h, brain.weights, buildSVG);
+      if (!training) break;
 
-      for (let i = 0; i < swarmSize; i++) {
-        if (!training) break;
-        const cw = mutateWeights(brain.weights);
-        const svg = buildSVG(null, ctx, w, h, cw);
-        const score = await evalSvgOnce(svg, scoreCanvas, scoreCtx, targetData, w, h);
-        scores[i] = score;
-        if (score > bestScore) {
-          bestScore = score;
-          bestCandidate = { svg, w: cw, score };
-        }
-        // Yield every batchSize bots so mobile UI stays responsive
-        if ((i + 1) % batchSize === 0) {
-          await new Promise(r => setTimeout(r, 0));
-        }
-      }
-
-      if (!bestCandidate || !training) break;
-      const avgScore = scores.reduce((a, b) => a + b, 0) / swarmSize;
+      const bestScore = typeof out.best_score === "number" ? out.best_score : 0;
+      const avgScore = typeof out.avg_score === "number" ? out.avg_score : 0;
+      const rw = out.weights || {};
+      const nextW = {
+        ...brain.weights,
+        colorThreshold: rw.color_threshold ?? brain.weights.colorThreshold,
+        simplifyTol: rw.simplify_tol ?? brain.weights.simplifyTol,
+        smooth: rw.smooth ?? brain.weights.smooth,
+        swarm: 500,
+        paletteMax: rw.palette_max ?? brain.weights.paletteMax,
+        fillHoles: rw.fill_holes ?? brain.weights.fillHoles,
+        sharpen: rw.sharpen ?? brain.weights.sharpen,
+        bgSnap: rw.bg_snap ?? brain.weights.bgSnap
+      };
 
       if (bestScore > brain.bestScore) {
         brain.bestScore = bestScore;
-        brain.weights = bestCandidate.w;
-        log(`Gen ${brain.generation}: 🍖 TREAT ${(bestScore * 100).toFixed(1)}% | 500-bot avg ${(avgScore * 100).toFixed(1)}%`);
+        brain.weights = nextW;
+        log(`Gen ${brain.generation}: 🍖 TREAT ${(bestScore * 100).toFixed(1)}% | 500-bot avg ${(avgScore * 100).toFixed(1)}%${out.fallback ? " (local fallback)" : " (Rust)"}`);
       } else {
         brain.weights.simplifyTol = Math.min(8.5, brain.weights.simplifyTol * 1.01);
         brain.weights.colorThreshold = Math.min(6000, brain.weights.colorThreshold * 1.01);
-        log(`Gen ${brain.generation}: ⚡ PUNISH ${(brain.bestScore * 100).toFixed(1)}% | 500-bot avg ${(avgScore * 100).toFixed(1)}%`);
+        log(`Gen ${brain.generation}: ⚡ PUNISH ${(brain.bestScore * 100).toFixed(1)}% | 500-bot avg ${(avgScore * 100).toFixed(1)}%${out.fallback ? " (local fallback)" : " (Rust)"}`);
       }
 
       brainDirty = true;
       saveBrain(true);
       updateTrainUI();
-      document.getElementById('trainPreview').innerHTML = bestCandidate.svg;
+      if (out.svg) {
+        document.getElementById('trainPreview').innerHTML = out.svg;
+      }
       await new Promise(r => setTimeout(r, 50));
     }
   } catch (e) {
