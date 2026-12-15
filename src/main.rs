@@ -102,51 +102,19 @@ fn mutate(base: &ResolvedWeights, rng: &mut Lcg) -> ResolvedWeights {
     w
 }
 
-fn chaikin(pts: &[(f64, f64)], iterations: usize) -> Vec<(f64, f64)> {
-    let mut cur = pts.to_vec();
-    for _ in 0..iterations {
-        if cur.len() < 3 {
-            break;
-        }
-        let mut out = Vec::with_capacity(cur.len() * 2);
-        let len = cur.len();
-        for i in 0..len {
-            let a = cur[i];
-            let b = cur[(i + 1) % len];
-            out.push((
-                ((0.75 * a.0 + 0.25 * b.0) * 100.0).round() / 100.0,
-                ((0.75 * a.1 + 0.25 * b.1) * 100.0).round() / 100.0,
-            ));
-            out.push((
-                ((0.25 * a.0 + 0.75 * b.0) * 100.0).round() / 100.0,
-                ((0.25 * a.1 + 0.75 * b.1) * 100.0).round() / 100.0,
-            ));
-        }
-        cur = out;
+fn is_corner(prev: (f64, f64), curr: (f64, f64), next: (f64, f64), cos_thresh: f64) -> bool {
+    let v1x = prev.0 - curr.0;
+    let v1y = prev.1 - curr.1;
+    let v2x = next.0 - curr.0;
+    let v2y = next.1 - curr.1;
+    let l1 = (v1x * v1x + v1y * v1y).sqrt();
+    let l2 = (v2x * v2x + v2y * v2y).sqrt();
+    if l1 < 1e-6 || l2 < 1e-6 {
+        return true;
     }
-    cur
-}
-
-fn smooth_vertices(pts: &[(f64, f64)], passes: usize) -> Vec<(f64, f64)> {
-    let mut cur = pts.to_vec();
-    let n = cur.len();
-    if n < 4 || passes == 0 {
-        return cur;
-    }
-    for _ in 0..passes {
-        let mut next = Vec::with_capacity(n);
-        for i in 0..n {
-            let prev = cur[(i + n - 1) % n];
-            let mid = cur[i];
-            let nxt = cur[(i + 1) % n];
-            next.push((
-                ((0.25 * prev.0 + 0.5 * mid.0 + 0.25 * nxt.0) * 100.0).round() / 100.0,
-                ((0.25 * prev.1 + 0.5 * mid.1 + 0.25 * nxt.1) * 100.0).round() / 100.0,
-            ));
-        }
-        cur = next;
-    }
-    cur
+    let cos_a = ((v1x * v2x + v1y * v2y) / (l1 * l2)).clamp(-1.0, 1.0);
+    // cos_a > cos_thresh means sharper angle than threshold (e.g., 0.35 ~ 70 deg)
+    cos_a > cos_thresh
 }
 
 fn pt_seg_dist_sq(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
@@ -185,14 +153,85 @@ fn rdp_step(pts: &[(f64, f64)], first: usize, last: usize, sq_tol: f64, out: &mu
     }
 }
 
-fn simplify(pts: &[(f64, f64)], tol: f64) -> Vec<(f64, f64)> {
-    if pts.len() < 3 {
+fn simplify_closed(pts: &[(f64, f64)], tol: f64) -> Vec<(f64, f64)> {
+    let n = pts.len();
+    if n < 4 {
         return pts.to_vec();
     }
-    let mut out = vec![pts[0]];
-    rdp_step(pts, 0, pts.len() - 1, tol * tol, &mut out);
-    out.push(*pts.last().unwrap());
+    // Split at sharpest point so closed loop simplifies cleanly without seam bias
+    let mut split = 0usize;
+    let mut max_span = -1.0f64;
+    for i in 0..n {
+        let a = pts[(i + n - 1) % n];
+        let b = pts[i];
+        let c = pts[(i + 1) % n];
+        let d = (a.0 - b.0).hypot(a.1 - b.1) + (c.0 - b.0).hypot(c.1 - b.1);
+        if d > max_span {
+            max_span = d;
+            split = i;
+        }
+    }
+    let mut ordered = Vec::with_capacity(n + 1);
+    for k in 0..n {
+        ordered.push(pts[(split + k) % n]);
+    }
+    ordered.push(ordered[0]);
+
+    let mut out = vec![ordered[0]];
+    rdp_step(&ordered, 0, ordered.len() - 1, tol * tol, &mut out);
+    out.push(*ordered.last().unwrap());
+    if out.len() > 1 {
+        out.pop();
+    }
     out
+}
+
+fn build_corner_aware_d(poly: &[(f64, f64)], sharpen_mode: bool) -> String {
+    let n = poly.len();
+    if n < 3 {
+        return String::new();
+    }
+
+    let mut corners = vec![false; n];
+    for i in 0..n {
+        let prev = poly[(i + n - 1) % n];
+        let curr = poly[i];
+        let next = poly[(i + 1) % n];
+        corners[i] = sharpen_mode || is_corner(prev, curr, next, 0.30);
+    }
+
+    // Ensure at least one anchor point
+    let start_idx = corners.iter().position(|&c| c).unwrap_or(0);
+    let r2 = |v: f64| (v * 100.0).round() / 100.0;
+
+    let mut d = format!("M{} {} ", r2(poly[start_idx].0), r2(poly[start_idx].1));
+    let mut i = 1usize;
+    while i <= n {
+        let idx1 = (start_idx + i) % n;
+        let p1 = poly[idx1];
+
+        if corners[idx1] {
+            d.push_str(&format!("L{} {} ", r2(p1.0), r2(p1.1)));
+            i += 1;
+        } else if i < n {
+            let idx2 = (start_idx + i + 1) % n;
+            let p2 = poly[idx2];
+            let mid_x = r2((p1.0 + p2.0) * 0.5);
+            let mid_y = r2((p1.1 + p2.1) * 0.5);
+            d.push_str(&format!("Q{} {} {} {} ", r2(p1.0), r2(p1.1), mid_x, mid_y));
+            if corners[idx2] {
+                d.push_str(&format!("L{} {} ", r2(p2.0), r2(p2.1)));
+                i += 2;
+            } else {
+                i += 1;
+            }
+        } else {
+            d.push_str(&format!("L{} {} ", r2(p1.0), r2(p1.1)));
+            i += 1;
+        }
+    }
+    d.push_str("Z ");
+    d
 }
 
 fn trace_contours(mask: &[u8], w: usize, h: usize) -> Vec<Vec<(f64, f64)>> {
@@ -280,9 +319,9 @@ fn build_svg_and_score(pixels: &[u8], w: usize, h: usize, weights: &ResolvedWeig
                 b = bg_b;
             }
         }
-        let qr = (r >> 2) << 2;
-        let qg = (g >> 2) << 2;
-        let qb = (b >> 2) << 2;
+        let qr = (r >> 3) << 3;
+        let qg = (g >> 3) << 3;
+        let qb = (b >> 3) << 3;
         let key = ((qr as u32) << 16) | ((qg as u32) << 8) | (qb as u32);
         *hist.entry(key).or_insert(0) += 1;
     }
@@ -337,14 +376,15 @@ fn build_svg_and_score(pixels: &[u8], w: usize, h: usize, weights: &ResolvedWeig
         approx_rgb[p * 3 + 2] = palette[best_idx][2];
     }
 
-    if weights.fill_holes > 0.5 && w > 2 && h > 2 {
+    // Clean isolated anti-aliasing specks
+    if w > 2 && h > 2 {
         let copy = labels.clone();
         for y in 1..(h - 1) {
             for x in 1..(w - 1) {
                 let idx = y * w + x;
                 let n = [copy[idx - 1], copy[idx + 1], copy[idx - w], copy[idx + w]];
                 let same = n.iter().filter(|&&v| v == copy[idx]).count();
-                if same <= 1 {
+                if same == 0 || (weights.fill_holes > 0.5 && same <= 1) {
                     let mut counts: HashMap<usize, usize> = HashMap::new();
                     for &v in &n {
                         *counts.entry(v).or_insert(0) += 1;
@@ -369,7 +409,7 @@ fn build_svg_and_score(pixels: &[u8], w: usize, h: usize, weights: &ResolvedWeig
     let max_err = (total as f64) * 3.0 * 255.0;
     let score = (1.0 - (err_sum / max_err.max(1.0))).clamp(0.0, 1.0);
 
-    let min_area = ((total as f64) * 0.0012).round().max(12.0) as usize;
+    let min_area = ((total as f64) * 0.0015).round().max(16.0) as usize;
     let mut svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" shape-rendering="geometricPrecision">"#
     );
@@ -392,30 +432,11 @@ fn build_svg_and_score(pixels: &[u8], w: usize, h: usize, weights: &ResolvedWeig
             if cpts.len() < 6 {
                 continue;
             }
-            let sm = smooth_vertices(&cpts, weights.smooth);
-            let simp = simplify(&sm, weights.simplify_tol);
+            let simp = simplify_closed(&cpts, weights.simplify_tol.max(2.0));
             if simp.len() < 3 {
                 continue;
             }
-            if weights.sharpen > 0.5 {
-                d_path.push_str(&format!("M{} {} ", simp[0].0, simp[0].1));
-                for pt in &simp[1..] {
-                    d_path.push_str(&format!("L{} {} ", pt.0, pt.1));
-                }
-                d_path.push_str("Z ");
-            } else {
-                // Light 1-pass Chaikin only when vertex count is high (real curves), keep crisp corners
-                let curve = if simp.len() >= 8 { chaikin(&simp, 1) } else { simp };
-                d_path.push_str(&format!("M{} {} ", curve[0].0, curve[0].1));
-                for i in 1..curve.len() {
-                    let p0 = curve[i - 1];
-                    let p1 = curve[i];
-                    let mx = ((p0.0 + p1.0) * 0.5 * 100.0).round() / 100.0;
-                    let my = ((p0.1 + p1.1) * 0.5 * 100.0).round() / 100.0;
-                    d_path.push_str(&format!("Q{} {} {} {} ", p0.0, p0.1, mx, my));
-                }
-                d_path.push_str("Z ");
-            }
+            d_path.push_str(&build_corner_aware_d(&simp, weights.sharpen > 0.5));
         }
         if !d_path.trim().is_empty() {
             svg.push_str(&format!(
