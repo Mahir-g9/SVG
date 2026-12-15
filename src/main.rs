@@ -404,7 +404,8 @@ fn build_svg_and_score(pixels: &[u8], w: usize, h: usize, weights: &ResolvedWeig
                 }
                 d_path.push_str("Z ");
             } else {
-                let curve = chaikin(&simp, 2);
+                // Light 1-pass Chaikin only when vertex count is high (real curves), keep crisp corners
+                let curve = if simp.len() >= 8 { chaikin(&simp, 1) } else { simp };
                 d_path.push_str(&format!("M{} {} ", curve[0].0, curve[0].1));
                 for i in 1..curve.len() {
                     let p0 = curve[i - 1];
