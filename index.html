@@ -6,455 +6,685 @@
 <title>SVG Maker</title>
 <style>
   :root {
-    --bg: #ffffff;
-    --fg: #111827;
-    --muted: #6b7280;
-    --border: #e5e7eb;
-    --panel: #f9fafb;
-    --accent: #3b82f6;
-    --accent-fg: #ffffff;
-    --code-bg: #0f172a;
-    --code-fg: #e2e8f0;
+    --bg: #ffffff; --fg: #111827; --muted: #6b7280;
+    --border: #e5e7eb; --panel: #f9fafb;
+    --accent: #3b82f6; --accent-fg: #ffffff;
+    --code-bg: #0f172a; --code-fg: #e2e8f0;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0f1115;
-      --fg: #e6e6e6;
-      --muted: #9aa4b2;
-      --border: #2a2f3a;
-      --panel: #171a21;
-      --accent: #60a5fa;
-      --accent-fg: #0b1220;
+      --bg: #0f1115; --fg: #e6e6e6; --muted: #9aa4b2;
+      --border: #2a2f3a; --panel: #171a21;
+      --accent: #60a5fa; --accent-fg: #0b1220;
     }
   }
-
   * { box-sizing: border-box; }
   html, body {
     margin: 0; padding: 0;
-    background: var(--bg);
-    color: var(--fg);
+    background: var(--bg); color: var(--fg);
     font-family: system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
   }
   body { min-height: 100vh; padding-bottom: 32px; }
 
-  /* ── Header ─────────────────────────── */
+  /* Header */
   header {
     display: flex; align-items: center; gap: 12px;
-    padding: 16px;
-    position: sticky; top: 0;
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
-    z-index: 10;
+    padding: 16px; position: sticky; top: 0;
+    background: var(--bg); border-bottom: 1px solid var(--border);
+    z-index: 20;
   }
   .menu-btn {
     width: 40px; height: 40px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--panel);
-    color: var(--fg);
-    font-size: 1.1rem;
-    display: grid; place-items: center;
-    cursor: pointer;
-    transition: transform 0.1s;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--panel); color: var(--fg);
+    font-size: 1.1rem; display: grid; place-items: center;
+    cursor: pointer; transition: transform 0.1s;
   }
   .menu-btn:active { transform: scale(0.96); }
-  header h1 {
-    font-size: 1rem; font-weight: 600;
-    margin: 0; letter-spacing: -0.01em;
-  }
+  header h1 { font-size: 1rem; font-weight: 600; margin: 0; flex: 1; }
 
-  /* ── Layout ─────────────────────────── */
-  main {
-    padding: 16px;
-    max-width: 720px;
-    margin: 0 auto;
-    display: flex; flex-direction: column; gap: 16px;
+  /* Slide Drawer */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+    opacity: 0; pointer-events: none; transition: opacity 0.25s;
+    z-index: 30;
   }
+  .overlay.open { opacity: 1; pointer-events: auto; }
+  .drawer {
+    position: fixed; top: 0; left: 0; bottom: 0;
+    width: 260px; max-width: 80vw;
+    background: var(--panel); border-right: 1px solid var(--border);
+    transform: translateX(-100%); transition: transform 0.28s cubic-bezier(.4,0,.2,1);
+    z-index: 40; display: flex; flex-direction: column; padding: 20px 14px;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer-title { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 12px; }
+  .nav-item {
+    padding: 12px 14px; border-radius: 10px; border: none;
+    background: transparent; color: var(--fg); text-align: left;
+    font-size: 0.92rem; font-weight: 500; cursor: pointer;
+    margin-bottom: 6px; width: 100%;
+  }
+  .nav-item:hover { background: var(--border); }
+  .nav-item.active { background: var(--accent); color: var(--accent-fg); }
+  .drawer-footer { margin-top: auto; font-size: 0.72rem; color: var(--muted); }
 
-  /* ── Upload box ─────────────────────── */
+  /* Pages */
+  main { padding: 16px; max-width: 720px; margin: 0 auto; }
+  .page { display: none; flex-direction: column; gap: 14px; }
+  .page.active { display: flex; }
+
+  /* Upload */
   .upload {
     position: relative;
-    border: 1.5px dashed var(--border);
-    border-radius: 14px;
-    background: var(--panel);
-    padding: 28px 16px;
-    text-align: center;
-    cursor: pointer;
-    transition: border-color 0.2s, background 0.2s;
+    border: 1.5px dashed var(--border); border-radius: 14px;
+    background: var(--panel); padding: 26px 16px;
+    text-align: center; cursor: pointer;
+    transition: border-color 0.2s;
   }
-  .upload:hover, .upload:focus-within { border-color: var(--accent); }
+  .upload:hover { border-color: var(--accent); }
   .upload input { display: none; }
-  .upload .icon { font-size: 1.8rem; margin-bottom: 6px; opacity: 0.7; }
+  .upload .icon { font-size: 1.7rem; margin-bottom: 6px; opacity: 0.7; }
   .upload .label { font-size: 0.9rem; font-weight: 500; }
   .upload .hint { font-size: 0.75rem; color: var(--muted); margin-top: 4px; }
 
-  /* ── Start button ───────────────────── */
-  .start-btn {
-    width: 100%; padding: 14px;
-    border: none; border-radius: 12px;
+  /* Buttons */
+  .btn {
+    width: 100%; padding: 14px; border: none; border-radius: 12px;
     background: var(--accent); color: var(--accent-fg);
     font-size: 0.95rem; font-weight: 600;
-    cursor: pointer;
-    transition: opacity 0.2s, transform 0.1s;
+    cursor: pointer; transition: opacity 0.2s, transform 0.1s;
   }
-  .start-btn:active { transform: scale(0.99); }
-  .start-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn:active { transform: scale(0.99); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn.secondary { background: var(--panel); color: var(--fg); border: 1px solid var(--border); }
+  .btn.danger { background: #ef4444; color: #fff; }
 
-  /* ── Tabs toggle ────────────────────── */
+  /* Toggle */
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--panel);
+  }
+  .toggle-row span { font-size: 0.9rem; font-weight: 500; }
+  .switch {
+    position: relative; width: 46px; height: 26px;
+    background: #374151; border-radius: 999px; cursor: pointer;
+    transition: background 0.2s;
+  }
+  .switch.on { background: var(--accent); }
+  .switch::after {
+    content: ''; position: absolute; top: 3px; left: 3px;
+    width: 20px; height: 20px; background: #fff; border-radius: 50%;
+    transition: transform 0.2s;
+  }
+  .switch.on::after { transform: translateX(20px); }
+
+  /* Tabs */
   .tabs {
-    position: relative;
-    display: grid; grid-template-columns: 1fr 1fr;
-    background: #1f2937;
-    border-radius: 12px;
-    padding: 4px;
-    height: 48px;
+    position: relative; display: grid; grid-template-columns: 1fr 1fr;
+    background: #1f2937; border-radius: 12px; padding: 4px; height: 46px;
     user-select: none;
   }
   .indicator {
-    position: absolute;
-    top: 4px; left: 4px;
-    width: calc(50% - 4px);
-    height: calc(100% - 8px);
-    background: #ffffff;
-    border-radius: 8px;
+    position: absolute; top: 4px; left: 4px;
+    width: calc(50% - 4px); height: calc(100% - 8px);
+    background: #fff; border-radius: 8px;
     transition: transform 0.3s cubic-bezier(.4,0,.2,1);
-    box-shadow: 0 2px 6px rgba(0,0,0,0.15);
   }
   .tabs[data-active="code"] .indicator { transform: translateX(100%); }
   .tab {
-    position: relative; z-index: 1;
-    background: transparent; border: none;
-    color: #9ca3af;
-    font-size: 0.88rem; font-weight: 600;
-    cursor: pointer;
-    transition: color 0.3s;
-    display: grid; place-items: center;
+    position: relative; z-index: 1; background: transparent; border: none;
+    color: #9ca3af; font-size: 0.85rem; font-weight: 600; cursor: pointer;
   }
   .tab.active { color: #111827; }
 
-  /* ── Output box ─────────────────────── */
+  /* Output */
   .output {
-    position: relative;
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    background: var(--panel);
-    overflow: hidden;
+    position: relative; border: 1px solid var(--border);
+    border-radius: 14px; background: var(--panel); overflow: hidden;
   }
-  .panel {
-    position: absolute; inset: 0;
-    opacity: 0; pointer-events: none;
-    transition: opacity 0.3s ease;
-  }
-  .panel.active {
-    position: relative;
-    opacity: 1; pointer-events: auto;
-    min-height: 280px;
-  }
-
-  /* Preview panel */
-  .preview-panel {
-    display: grid; place-items: center;
-    padding: 16px;
-  }
-  .preview-panel .placeholder {
-    color: var(--muted);
-    font-size: 0.85rem;
-    text-align: center;
-  }
-  .preview-panel svg { max-width: 100%; max-height: 380px; }
-
-  /* Code panel */
-  .code-panel { display: block; padding: 0; }
-  .code-panel .copy-btn {
+  .panel { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 0.25s; }
+  .panel.active { position: relative; opacity: 1; pointer-events: auto; min-height: 260px; }
+  .preview-panel { display: grid; place-items: center; padding: 16px; }
+  .preview-panel svg { max-width: 100%; max-height: 360px; }
+  .placeholder { color: var(--muted); font-size: 0.85rem; }
+  .code-panel { position: relative; }
+  .copy-btn {
     position: absolute; top: 10px; right: 10px; z-index: 2;
-    padding: 6px 12px;
-    border: 1px solid #334155;
-    border-radius: 8px;
-    background: #1e293b; color: #e2e8f0;
-    font-size: 0.75rem; font-weight: 600;
+    padding: 6px 12px; border: 1px solid #334155; border-radius: 8px;
+    background: #1e293b; color: #e2e8f0; font-size: 0.75rem; font-weight: 600;
     cursor: pointer;
-    transition: background 0.2s, border-color 0.2s;
   }
-  .code-panel .copy-btn:hover { background: #334155; }
-  .code-panel .copy-btn.copied {
-    background: #16a34a; border-color: #16a34a; color: #fff;
-  }
+  .copy-btn.copied { background: #16a34a; border-color: #16a34a; color: #fff; }
   .code-panel pre {
-    margin: 0;
-    padding: 44px 16px 16px;
-    background: var(--code-bg);
-    color: var(--code-fg);
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: 0.75rem;
-    line-height: 1.55;
-    overflow: auto;
-    max-height: 420px;
-    min-height: 280px;
-    white-space: pre-wrap;
-    word-break: break-all;
+    margin: 0; padding: 44px 16px 16px;
+    background: var(--code-bg); color: var(--code-fg);
+    font-family: ui-monospace, Menlo, monospace; font-size: 0.72rem;
+    line-height: 1.5; overflow: auto; max-height: 380px; min-height: 260px;
+    white-space: pre-wrap; word-break: break-all;
+  }
+
+  /* Training UI */
+  .stats {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  }
+  .stat {
+    padding: 12px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--panel); text-align: center;
+  }
+  .stat .k { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
+  .stat .v { font-size: 1.1rem; font-weight: 700; margin-top: 4px; }
+  .log {
+    font-family: ui-monospace, monospace; font-size: 0.72rem;
+    background: var(--code-bg); color: var(--code-fg);
+    padding: 12px; border-radius: 12px; max-height: 180px;
+    overflow: auto; white-space: pre-wrap;
   }
 </style>
 </head>
 <body>
 
 <header>
-  <button class="menu-btn" aria-label="Menu">☰</button>
-  <h1>SVG Maker</h1>
+  <button class="menu-btn" id="menuBtn" aria-label="Menu">☰</button>
+  <h1 id="pageTitle">SVG Maker</h1>
 </header>
 
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-title">Menu</div>
+  <button class="nav-item active" data-page="home">🏠 Home</button>
+  <button class="nav-item" data-page="train">🧠 Auto Training</button>
+  <button class="nav-item" id="resetBrain">🗑️ Reset AI Brain</button>
+  <div class="drawer-footer">CPU Swarm · localStorage Brain</div>
+</aside>
+
 <main>
-  <label class="upload" id="uploadBox">
-  <input type="file" accept="image/*" id="fileInput">
-  <div id="uploadIdle">
-    <div class="icon">🖼️</div>
-    <div class="label">Upload image</div>
-    <div class="hint">PNG · JPG · WebP</div>
-  </div>
-  <img id="uploadThumb" style="display:none;max-width:100%;max-height:140px;border-radius:8px;margin:0 auto;">
-</label>
+  <!-- HOME PAGE -->
+  <section class="page active" id="page-home">
+    <label class="upload" id="uploadBoxHome">
+      <input type="file" accept="image/*" id="fileInputHome">
+      <div id="uploadIdleHome">
+        <div class="icon">🖼️</div>
+        <div class="label">Upload image</div>
+        <div class="hint">PNG · JPG · WebP</div>
+      </div>
+      <img id="uploadThumbHome" style="display:none;max-width:100%;max-height:140px;border-radius:8px;margin:0 auto;">
+    </label>
 
-  <button class="start-btn" id="start" disabled>Start</button>
-
-  <div class="tabs" data-active="preview">
-    <div class="indicator"></div>
-    <button class="tab active" data-tab="preview">Preview</button>
-    <button class="tab" data-tab="code">SVG Code</button>
-  </div>
-
-  <div class="output">
-    <div class="panel preview-panel active">
-      <div class="placeholder">SVG result will appear here</div>
+    <div class="toggle-row">
+      <span>Use Trained AI</span>
+      <div class="switch" id="aiToggle"></div>
     </div>
-    <div class="panel code-panel">
-      <button class="copy-btn" id="copy">Copy</button>
-      <pre><code id="code">&lt;svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"&gt;
-  &lt;rect width="100" height="100" fill="#3b82f6"/&gt;
-  &lt;circle cx="50" cy="50" r="20" fill="#ffffff"/&gt;
-&lt;/svg&gt;</code></pre>
+
+    <button class="btn" id="startHome" disabled>Start</button>
+
+    <div class="tabs" data-active="preview">
+      <div class="indicator"></div>
+      <button class="tab active" data-tab="preview">Preview</button>
+      <button class="tab" data-tab="code">SVG Code</button>
     </div>
-  </div>
+
+    <div class="output">
+      <div class="panel preview-panel active">
+        <div class="placeholder">SVG result will appear here</div>
+      </div>
+      <div class="panel code-panel">
+        <button class="copy-btn" id="copyBtn">Copy</button>
+        <pre><code id="codeOut"></code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- AUTO TRAINING PAGE -->
+  <section class="page" id="page-train">
+    <label class="upload">
+      <input type="file" accept="image/*" id="fileInputTrain">
+      <div id="uploadIdleTrain">
+        <div class="icon">🎯</div>
+        <div class="label">Upload target image</div>
+        <div class="hint">AI will evolve SVG to match it</div>
+      </div>
+      <img id="uploadThumbTrain" style="display:none;max-width:100%;max-height:140px;border-radius:8px;margin:0 auto;">
+    </label>
+
+    <button class="btn" id="trainBtn" disabled>Start Auto Training</button>
+    <button class="btn secondary" id="stopBtn" style="display:none;">Stop</button>
+
+    <div class="stats">
+      <div class="stat"><div class="k">Generation</div><div class="v" id="genVal">0</div></div>
+      <div class="stat"><div class="k">Best Match</div><div class="v" id="scoreVal">0%</div></div>
+    </div>
+
+    <div class="output">
+      <div class="panel preview-panel active" id="trainPreview">
+        <div class="placeholder">Best SVG preview</div>
+      </div>
+    </div>
+
+    <div class="log" id="trainLog">Ready. Upload an image and start training.</div>
+  </section>
 </main>
 
 <script>
+// ============================================================
+// 1. SHARED AI BRAIN (localStorage + 5s autosave)
+// ============================================================
+const BRAIN_KEY = 'svgmaker_ai_v1';
+const DEFAULT_WEIGHTS = {
+  colorThreshold: 900,
+  simplifyTol: 1.2,
+  smooth: 1,
+  swarm: 8,
+  paletteMax: 12
+};
+let brain = loadBrain();
+let brainDirty = false;
+
+function loadBrain() {
+  try {
+    const raw = localStorage.getItem(BRAIN_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.weights) return parsed;
+    }
+  } catch {}
+  return { generation: 0, bestScore: 0, weights: { ...DEFAULT_WEIGHTS } };
+}
+function saveBrain(force = false) {
+  if (!brainDirty && !force) return;
+  localStorage.setItem(BRAIN_KEY, JSON.stringify(brain));
+  brainDirty = false;
+}
+setInterval(() => saveBrain(), 5000);
+
+// ============================================================
+// 2. MENU / PAGE SWITCHING
+// ============================================================
+const drawer = document.getElementById('drawer');
+const overlay = document.getElementById('overlay');
+const menuBtn = document.getElementById('menuBtn');
+const pageTitle = document.getElementById('pageTitle');
+const navItems = document.querySelectorAll('.nav-item[data-page]');
+const pages = document.querySelectorAll('.page');
+
+function toggleDrawer(open) {
+  drawer.classList.toggle('open', open);
+  overlay.classList.toggle('open', open);
+}
+menuBtn.addEventListener('click', () => toggleDrawer(true));
+overlay.addEventListener('click', () => toggleDrawer(false));
+
+navItems.forEach(btn => {
+  btn.addEventListener('click', () => {
+    const target = btn.dataset.page;
+    navItems.forEach(b => b.classList.toggle('active', b === btn));
+    pages.forEach(p => p.classList.toggle('active', p.id === 'page-' + target));
+    pageTitle.textContent = target === 'home' ? 'SVG Maker' : 'Auto Training';
+    toggleDrawer(false);
+  });
+});
+
+document.getElementById('resetBrain').addEventListener('click', () => {
+  if (!confirm('Reset AI brain weights?')) return;
+  brain = { generation: 0, bestScore: 0, weights: { ...DEFAULT_WEIGHTS } };
+  localStorage.removeItem(BRAIN_KEY);
+  saveBrain(true);
+  updateTrainUI();
+  log('Brain reset.');
+});
+
+// ============================================================
+// 3. TABS
+// ============================================================
 const tabs = document.querySelector('.tabs');
 const tabButtons = document.querySelectorAll('.tab');
 const panels = document.querySelectorAll('.panel');
-tabButtons.forEach(btn => btn.addEventListener('click', () => {
-  tabs.dataset.active = btn.dataset.tab;
-  tabButtons.forEach(b => b.classList.toggle('active', b === btn));
-  panels.forEach(p => p.classList.toggle('active', p.classList.contains(btn.dataset.tab + '-panel')));
-}));
-const fi = document.getElementById('fileInput');
-const thumb = document.getElementById('uploadThumb');
-const idle = document.getElementById('uploadIdle');
-const startBtn = document.getElementById('start');
-fi.addEventListener('change', () => {
-  const f = fi.files[0];
-  if (!f) return;
-  thumb.src = URL.createObjectURL(f);
-  thumb.style.display = 'block';
-  idle.style.display = 'none';
-  startBtn.disabled = false;
-});
-document.getElementById('copy').addEventListener('click', async () => {
-  const btn = document.getElementById('copy');
-  await navigator.clipboard.writeText(document.getElementById('code').textContent);
-  btn.textContent = 'Copied';
-  setTimeout(() => btn.textContent = 'Copy', 1500);
+
+tabButtons.forEach(btn => {
+  btn.addEventListener('click', () => {
+    tabs.dataset.active = btn.dataset.tab;
+    tabButtons.forEach(b => b.classList.toggle('active', b === btn));
+    panels.forEach(p => p.classList.toggle('active', p.classList.contains(btn.dataset.tab + '-panel')));
+  });
 });
 
-startBtn.addEventListener('click', async () => {
-  const f = fi.files[0];
-  if (!f) return;
-  startBtn.disabled = true;
-  startBtn.textContent = 'Tracing...';
+// ============================================================
+// 4. UPLOAD HELPERS
+// ============================================================
+let homeFile = null, trainFile = null;
+
+function wireUpload(inputId, thumbId, idleId, startBtnId, onFile) {
+  const input = document.getElementById(inputId);
+  const thumb = document.getElementById(thumbId);
+  const idle = document.getElementById(idleId);
+  const startBtn = document.getElementById(startBtnId);
+  input.addEventListener('change', () => {
+    const f = input.files[0];
+    if (!f) return;
+    thumb.src = URL.createObjectURL(f);
+    thumb.style.display = 'block';
+    idle.style.display = 'none';
+    startBtn.disabled = false;
+    onFile(f);
+  });
+}
+wireUpload('fileInputHome', 'uploadThumbHome', 'uploadIdleHome', 'startHome', f => homeFile = f);
+wireUpload('fileInputTrain', 'uploadThumbTrain', 'uploadIdleTrain', 'trainBtn', f => trainFile = f);
+
+// ============================================================
+// 5. CORE CONVERTER (image -> SVG) + SCORING
+// ============================================================
+async function imageToCanvas(img, maxSide = 512) {
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * scale));
+  const h = Math.max(1, Math.round(img.height * scale));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+  return { canvas: c, ctx, w, h };
+}
+
+function buildSVG(imgCanvas, ctx, w, h, weights) {
+  const d = ctx.getImageData(0, 0, w, h).data;
+
+  // Palette
+  const hist = new Map();
+  for (let i = 0; i < d.length; i += 4) {
+    const k = (d[i] << 16) | (d[i+1] << 8) | d[i+2];
+    hist.set(k, (hist.get(k) || 0) + 1);
+  }
+  const sorted = [...hist.entries()].sort((a, b) => b[1] - a[1]);
+  const palette = [];
+  const thresh = weights.colorThreshold;
+  for (const [k] of sorted) {
+    const r = (k >> 16) & 255, g = (k >> 8) & 255, b = k & 255;
+    if (!palette.some(p => (r-p[0])**2 + (g-p[1])**2 + (b-p[2])**2 < thresh)) {
+      palette.push([r, g, b]);
+      if (palette.length >= weights.paletteMax) break;
+    }
+  }
+
+  // Labels
+  const labels = new Int16Array(w * h);
+  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+    const r = d[i], g = d[i+1], b = d[i+2];
+    let best = 0, bestD = Infinity;
+    for (let j = 0; j < palette.length; j++) {
+      const dr = r - palette[j][0], dg = g - palette[j][1], db = b - palette[j][2];
+      const dist = dr*dr + dg*dg + db*db;
+      if (dist < bestD) { bestD = dist; best = j; }
+    }
+    labels[p] = best;
+  }
+
+  const toHex = (r,g,b) => '#' + ((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
+
+  function traceContours(mask) {
+    const edges = new Map();
+    const addEdge = (x1,y1,x2,y2) => {
+      const k = `${x1},${y1}`;
+      if (!edges.has(k)) edges.set(k, []);
+      edges.get(k).push([x2,y2]);
+    };
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (!mask[y*w+x]) continue;
+        if (y === 0 || !mask[(y-1)*w+x]) addEdge(x, y, x+1, y);
+        if (x === w-1 || !mask[y*w+x+1]) addEdge(x+1, y, x+1, y+1);
+        if (y === h-1 || !mask[(y+1)*w+x]) addEdge(x+1, y+1, x, y+1);
+        if (x === 0 || !mask[y*w+x-1]) addEdge(x, y+1, x, y);
+      }
+    }
+    const contours = [];
+    while (edges.size) {
+      const startKey = edges.keys().next().value;
+      const [sx, sy] = startKey.split(',').map(Number);
+      let cx = sx, cy = sy;
+      const pts = [[cx, cy]];
+      let guard = 0;
+      while (guard++ < 50000) {
+        const k = `${cx},${cy}`;
+        const arr = edges.get(k);
+        if (!arr || !arr.length) break;
+        const [nx, ny] = arr.pop();
+        if (!arr.length) edges.delete(k);
+        cx = nx; cy = ny;
+        if (cx === sx && cy === sy) break;
+        pts.push([cx, cy]);
+      }
+      if (pts.length >= 4) contours.push(pts);
+    }
+    return contours;
+  }
+
+  function simplify(pts, tol) {
+    if (pts.length < 3) return pts;
+    const sqTol = tol * tol;
+    const sqDist = (p, a, b) => {
+      let x = a[0], y = a[1];
+      let dx = b[0] - x, dy = b[1] - y;
+      if (dx !== 0 || dy !== 0) {
+        const t = ((p[0] - x) * dx + (p[1] - y) * dy) / (dx * dx + dy * dy);
+        if (t > 1) { x = b[0]; y = b[1]; }
+        else if (t > 0) { x += dx * t; y += dy * t; }
+      }
+      dx = p[0] - x; dy = p[1] - y;
+      return dx * dx + dy * dy;
+    };
+    const step = (first, last, out) => {
+      let maxD = sqTol, index = -1;
+      for (let i = first + 1; i < last; i++) {
+        const d = sqDist(pts[i], pts[first], pts[last]);
+        if (d > maxD) { index = i; maxD = d; }
+      }
+      if (index !== -1) {
+        if (index - first > 1) step(first, index, out);
+        out.push(pts[index]);
+        if (last - index > 1) step(index, last, out);
+      }
+    };
+    const out = [pts[0]];
+    step(0, pts.length - 1, out);
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
+
+  function toSmoothPath(pts) {
+    if (pts.length < 3) return '';
+    let p = `M${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 1; i < pts.length; i++) {
+      const p0 = pts[i-1], p1 = pts[i];
+      const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
+      if (i === 1) p += ` L${p1[0]} ${p1[1]}`;
+      else p += ` Q${p0[0]} ${p0[1]} ${mx} ${my}`;
+    }
+    return p + ' Z';
+  }
+
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" shape-rendering="geometricPrecision">`;
+  for (let pi = 0; pi < palette.length; pi++) {
+    const mask = new Uint8Array(w * h);
+    let count = 0;
+    for (let i = 0; i < w * h; i++) if (labels[i] === pi) { mask[i] = 1; count++; }
+    if (count < 8) continue;
+    const contours = traceContours(mask);
+    const color = toHex(palette[pi][0], palette[pi][1], palette[pi][2]);
+    let dPath = '';
+    for (const cpts of contours) {
+      const simp = simplify(cpts, weights.simplifyTol);
+      if (simp.length < 3) continue;
+      dPath += toSmoothPath(simp) + ' ';
+    }
+    if (dPath) svg += `<path d="${dPath}" fill="${color}" fill-rule="evenodd"/>`;
+  }
+  svg += '</svg>';
+  return svg;
+}
+
+// Score candidate SVG against target image (mean color delta)
+function scoreSVG(svgStr, targetData, w, h) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+      const d = ctx.getImageData(0, 0, w, h).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        sum += Math.abs(d[i] - targetData[i])
+             + Math.abs(d[i+1] - targetData[i+1])
+             + Math.abs(d[i+2] - targetData[i+2]);
+      }
+      const max = (d.length / 4) * 3 * 255;
+      const match = Math.max(0, 1 - sum / max);
+      resolve(match);
+    };
+    img.onerror = () => resolve(0);
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
+  });
+}
+
+// ============================================================
+// 6. HOME CONVERTER + AI TOGGLE
+// ============================================================
+const aiToggle = document.getElementById('aiToggle');
+let useAI = false;
+aiToggle.addEventListener('click', () => {
+  useAI = !useAI;
+  aiToggle.classList.toggle('on', useAI);
+});
+
+const startHome = document.getElementById('startHome');
+startHome.addEventListener('click', async () => {
+  if (!homeFile) return;
+  startHome.disabled = true;
+  startHome.textContent = 'Converting...';
   try {
     const img = new Image();
-    img.src = URL.createObjectURL(f);
+    img.src = URL.createObjectURL(homeFile);
     await img.decode();
-
-    const MAX = 512;
-    const scale = Math.min(1, MAX / Math.max(img.width, img.height));
-    const w = Math.max(1, Math.round(img.width * scale));
-    const h = Math.max(1, Math.round(img.height * scale));
-
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(img, 0, 0, w, h);
-    const d = ctx.getImageData(0, 0, w, h).data;
-
-    // 1. Build exact-ish palette (merge very close colors, keep vivid ones)
-    const hist = new Map();
-    for (let i = 0; i < d.length; i += 4) {
-      const r = d[i], g = d[i+1], b = d[i+2];
-      const key = (r << 16) | (g << 8) | b;
-      hist.set(key, (hist.get(key) || 0) + 1);
-    }
-    const sorted = [...hist.entries()].sort((a, b) => b[1] - a[1]);
-    const palette = [];
-    for (const [k, count] of sorted) {
-      const r = (k >> 16) & 255, g = (k >> 8) & 255, b = k & 255;
-      if (!palette.some(p => (r-p[0])**2 + (g-p[1])**2 + (b-p[2])**2 < 900)) {
-        palette.push([r, g, b]);
-        if (palette.length >= 12) break;
-      }
-    }
-
-    // 2. Assign each pixel to nearest palette color -> label map
-    const labels = new Int16Array(w * h);
-    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-      const r = d[i], g = d[i+1], b = d[i+2];
-      let best = 0, bestD = Infinity;
-      for (let j = 0; j < palette.length; j++) {
-        const dr = r - palette[j][0], dg = g - palette[j][1], db = b - palette[j][2];
-        const dist = dr*dr + dg*dg + db*db;
-        if (dist < bestD) { bestD = dist; best = j; }
-      }
-      labels[p] = best;
-    }
-
-    const toHex = (r,g,b) => '#' + ((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
-
-    // 3. Marching-squares style contour tracing per color
-    function traceContours(mask, w, h) {
-      const contours = [];
-      const visited = new Uint8Array(w * h);
-      const dirs = [[1,0],[0,1],[-1,0],[0,-1]];
-
-      // Collect boundary edges between mask=1 and mask=0 as directed segments
-      const edges = new Map();
-      const addEdge = (x1,y1,x2,y2) => {
-        const k = `${x1},${y1}`;
-        if (!edges.has(k)) edges.set(k, []);
-        edges.get(k).push([x2,y2]);
-      };
-
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          if (!mask[y*w+x]) continue;
-          // top
-          if (y === 0 || !mask[(y-1)*w+x]) addEdge(x, y, x+1, y);
-          // right
-          if (x === w-1 || !mask[y*w+x+1]) addEdge(x+1, y, x+1, y+1);
-          // bottom
-          if (y === h-1 || !mask[(y+1)*w+x]) addEdge(x+1, y+1, x, y+1);
-          // left
-          if (x === 0 || !mask[y*w+x-1]) addEdge(x, y+1, x, y);
-        }
-      }
-
-      // Follow loops
-      while (edges.size) {
-        const startKey = edges.keys().next().value;
-        const [sx, sy] = startKey.split(',').map(Number);
-        let cx = sx, cy = sy;
-        const pts = [[cx, cy]];
-        while (true) {
-          const k = `${cx},${cy}`;
-          const arr = edges.get(k);
-          if (!arr || !arr.length) break;
-          const [nx, ny] = arr.pop();
-          if (!arr.length) edges.delete(k);
-          cx = nx; cy = ny;
-          if (cx === sx && cy === sy) break;
-          pts.push([cx, cy]);
-        }
-        if (pts.length >= 4) contours.push(pts);
-      }
-      return contours;
-    }
-
-    // 4. Simplify path points (Douglas-Peucker)
-    function simplify(pts, tol) {
-      if (pts.length < 3) return pts;
-      const sqTol = tol * tol;
-      const sqSegDist = (p, a, b) => {
-        let x = a[0], y = a[1];
-        let dx = b[0] - x, dy = b[1] - y;
-        if (dx !== 0 || dy !== 0) {
-          const t = ((p[0] - x) * dx + (p[1] - y) * dy) / (dx * dx + dy * dy);
-          if (t > 1) { x = b[0]; y = b[1]; }
-          else if (t > 0) { x += dx * t; y += dy * t; }
-        }
-        dx = p[0] - x; dy = p[1] - y;
-        return dx * dx + dy * dy;
-      };
-      const sqDist = (p, a, b) => {
-        let x = a[0], y = a[1];
-        let dx = b[0] - x, dy = b[1] - y;
-        if (dx !== 0 || dy !== 0) {
-          const t = ((p[0] - x) * dx + (p[1] - y) * dy) / (dx * dx + dy * dy);
-          if (t > 1) { x = b[0]; y = b[1]; }
-          else if (t > 0) { x += dx * t; y += dy * t; }
-        }
-        dx = p[0] - x; dy = p[1] - y;
-        return dx * dx + dy * dy;
-      };
-      const step = (first, last, out) => {
-        let maxD = sqTol, index = -1;
-        for (let i = first + 1; i < last; i++) {
-          const d = sqDist(pts[i], pts[first], pts[last]);
-          if (d > maxD) { index = i; maxD = d; }
-        }
-        if (index !== -1) {
-          if (index - first > 1) step(first, index, out);
-          out.push(pts[index]);
-          if (last - index > 1) step(index, last, out);
-        }
-      };
-      const out = [pts[0]];
-      step(0, pts.length - 1, out);
-      out.push(pts[pts.length - 1]);
-      return out;
-    }
-
-    // 5. Smooth polygon to quadratic bezier path
-    function toSmoothPath(pts, closed = true) {
-      if (pts.length < 3) return '';
-      let d = `M${pts[0][0]} ${pts[0][1]}`;
-      const n = pts.length;
-      for (let i = 1; i < n; i++) {
-        const p0 = pts[i-1], p1 = pts[i];
-        const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
-        if (i === 1) d += ` L${p1[0]} ${p1[1]}`;
-        else d += ` Q${p0[0]} ${p0[1]} ${mx} ${my}`;
-      }
-      if (closed) d += ' Z';
-      return d;
-    }
-
-    let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" shape-rendering="geometricPrecision">`;
-
-    for (let pi = 0; pi < palette.length; pi++) {
-      const mask = new Uint8Array(w * h);
-      let count = 0;
-      for (let i = 0; i < w * h; i++) if (labels[i] === pi) { mask[i] = 1; count++; }
-      if (count < 8) continue;
-      const contours = traceContours(mask, w, h);
-      const color = toHex(palette[pi][0], palette[pi][1], palette[pi][2]);
-      let d = '';
-      for (const cpts of contours) {
-        const simp = simplify(cpts, 1.2);
-        if (simp.length < 3) continue;
-        d += toSmoothPath(simp, true) + ' ';
-      }
-      if (d) svg += `<path d="${d}" fill="${color}" fill-rule="evenodd"/>`;
-    }
-
-    svg += '</svg>';
-
-    document.querySelector('.preview-panel').innerHTML = svg;
-    document.getElementById('code').textContent = svg;
+    const { ctx, w, h } = await imageToCanvas(img, 512);
+    const weights = useAI ? brain.weights : { ...DEFAULT_WEIGHTS };
+    const svg = buildSVG(null, ctx, w, h, weights);
+    document.querySelector('#page-home .preview-panel').innerHTML = svg;
+    document.getElementById('codeOut').textContent = svg;
     tabButtons[0].click();
   } catch (e) {
     alert('Failed: ' + e.message);
   } finally {
-    startBtn.disabled = false;
-    startBtn.textContent = 'Start';
+    startHome.disabled = false;
+    startHome.textContent = 'Start';
   }
 });
+
+// Copy button
+document.getElementById('copyBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('copyBtn');
+  await navigator.clipboard.writeText(document.getElementById('codeOut').textContent);
+  btn.textContent = 'Copied';
+  setTimeout(() => btn.textContent = 'Copy', 1500);
+});
+
+// ============================================================
+// 7. AUTO TRAINING (CPU SWARM, TREAT/PUNISH)
+// ============================================================
+let training = false;
+const trainBtn = document.getElementById('trainBtn');
+const stopBtn = document.getElementById('stopBtn');
+const trainLog = document.getElementById('trainLog');
+const genVal = document.getElementById('genVal');
+const scoreVal = document.getElementById('scoreVal');
+
+function log(msg) {
+  trainLog.textContent = msg + '\n' + trainLog.textContent;
+  trainLog.textContent = trainLog.textContent.slice(0, 2000);
+}
+function updateTrainUI() {
+  genVal.textContent = brain.generation;
+  scoreVal.textContent = Math.round(brain.bestScore * 100) + '%';
+}
+updateTrainUI();
+
+function mutateWeights(base) {
+  const w = { ...base };
+  w.colorThreshold = Math.max(100, Math.min(4000, w.colorThreshold + (Math.random() - 0.5) * 200));
+  w.simplifyTol = Math.max(0.3, Math.min(4, w.simplifyTol + (Math.random() - 0.5) * 0.4));
+  w.paletteMax = Math.max(2, Math.min(24, Math.round(w.paletteMax + (Math.random() - 0.5) * 2)));
+  return w;
+}
+
+trainBtn.addEventListener('click', async () => {
+  if (!trainFile || training) return;
+  training = true;
+  trainBtn.style.display = 'none';
+  stopBtn.style.display = 'block';
+
+  try {
+    const img = new Image();
+    img.src = URL.createObjectURL(trainFile);
+    await img.decode();
+    const { ctx, w, h } = await imageToCanvas(img, 128);
+    const targetData = ctx.getImageData(0, 0, w, h).data;
+
+    log(`Training started on ${w}x${h} canvas...`);
+
+    while (training) {
+      brain.generation++;
+      const swarmSize = 8;
+      let bestCandidate = null;
+      let bestScore = -1;
+
+      // Spawn swarm candidates
+      for (let i = 0; i < swarmSize; i++) {
+        const candWeights = mutateWeights(brain.weights);
+        const svg = buildSVG(null, ctx, w, h, candWeights);
+        const score = await scoreSVG(svg, targetData, w, h);
+        if (score > bestScore) {
+          bestScore = score;
+          bestCandidate = { svg, weights: candWeights };
+        }
+        if (!training) break;
+      }
+
+      if (!bestCandidate) break;
+
+      // Treat / Punish
+      if (bestScore > brain.bestScore) {
+        brain.bestScore = bestScore;
+        brain.weights = bestCandidate.weights;
+        log(`Gen ${brain.generation}: 🍖 TREAT — ${(bestScore*100).toFixed(1)}%`);
+      } else {
+        // Punish: nudge back toward previous best slightly
+        brain.weights.simplifyTol *= 0.98;
+        brain.weights.colorThreshold *= 1.01;
+        log(`Gen ${brain.generation}: ⚡ PUNISH — kept ${(brain.bestScore*100).toFixed(1)}% (cand ${(bestScore*100).toFixed(1)}%)`);
+      }
+
+      brainDirty = true;
+      saveBrain(true); // save each generation
+      updateTrainUI();
+
+      document.getElementById('trainPreview').innerHTML = bestCandidate.svg;
+
+      await new Promise(r => setTimeout(r, 300));
+    }
+  } catch (e) {
+    log('Error: ' + e.message);
+  } finally {
+    training = false;
+    trainBtn.style.display = 'block';
+    stopBtn.style.display = 'none';
+    log('Training stopped.');
+  }
+});
+
+stopBtn.addEventListener('click', () => { training = false; });
 </script>
 </body>
 </html>
