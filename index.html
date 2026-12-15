@@ -273,38 +273,82 @@ startBtn.addEventListener('click', async () => {
     const img = new Image();
     img.src = URL.createObjectURL(f);
     await img.decode();
-    const MAX = 160;
+
+    const MAX = 320;
     const scale = Math.min(1, MAX / Math.max(img.width, img.height));
     const w = Math.max(1, Math.round(img.width * scale));
     const h = Math.max(1, Math.round(img.height * scale));
+
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(img, 0, 0, w, h);
     const d = ctx.getImageData(0, 0, w, h).data;
-    const q = v => Math.round(v / 64) * 64;
-    const hex = (r,g,b) => '#' + ((1<<24) + (r<<16) + (g<<8) + b).toString(16).slice(1);
+
+    // 1. Exact RGB hex (no coarse quantization)
+    const toHex = (r, g, b) =>
+      '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+
+    // 2. Build pixel grid
     const grid = [];
     for (let y = 0; y < h; y++) {
-      const row = [];
+      const row = new Array(w);
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
-        row.push(hex(q(d[i]), q(d[i+1]), q(d[i+2])));
+        row[x] = toHex(d[i], d[i + 1], d[i + 2]);
       }
       grid.push(row);
     }
-    let svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '" shape-rendering="crispEdges">';
-    for (let y = 0; y < h; y++) {
-      let x = 0;
-      while (x < w) {
-        const c0 = grid[y][x];
-        let x2 = x;
-        while (x2 < w && grid[y][x2] === c0) x2++;
-        svg += '<rect x="' + x + '" y="' + y + '" width="' + (x2 - x) + '" height="1" fill="' + c0 + '"/>';
-        x = x2;
+
+    // 3. Strip 1px antialiased halo: pick each pixel's color by majority
+    //    among its 3x3 neighbors, so blended edge pixels snap to the real fill.
+    const clean = grid.map(r => r.slice());
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const counts = {};
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const k = grid[y + dy][x + dx];
+            counts[k] = (counts[k] || 0) + 1;
+          }
+        }
+        let best = clean[y][x], bestN = 0;
+        for (const k in counts) if (counts[k] > bestN) { best = k; bestN = counts[k]; }
+        // only override if strongly blended (not a clean majority)
+        if (bestN >= 6) clean[y][x] = best;
       }
     }
+
+    // 4. Merge identical pixels vertically into rects (run-length per column)
+    const used = Array.from({ length: h }, () => new Uint8Array(w));
+    const rects = [];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (used[y][x]) continue;
+        const col = clean[y][x];
+        let x2 = x;
+        while (x2 < w && !used[y][x2] && clean[y][x2] === col) x2++;
+        let y2 = y + 1;
+        while (y2 < h) {
+          let ok = true;
+          for (let xx = x; xx < x2; xx++) {
+            if (used[y2][xx] || clean[y2][xx] !== col) { ok = false; break; }
+          }
+          if (!ok) break;
+          y2++;
+        }
+        for (let yy = y; yy < y2; yy++)
+          for (let xx = x; xx < x2; xx++) used[yy][xx] = 1;
+        rects.push({ x, y, w: x2 - x, h: y2 - y, col });
+        x = x2 - 1;
+      }
+    }
+
+    let svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '" shape-rendering="crispEdges">';
+    for (const r of rects)
+      svg += '<rect x="' + r.x + '" y="' + r.y + '" width="' + r.w + '" height="' + r.h + '" fill="' + r.col + '"/>';
     svg += '</svg>';
+
     document.querySelector('.preview-panel').innerHTML = svg;
     document.getElementById('code').textContent = svg;
     tabButtons[0].click();
