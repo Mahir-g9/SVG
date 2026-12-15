@@ -400,14 +400,24 @@ fn build_svg_and_score(pixels: &[u8], w: usize, h: usize, weights: &ResolvedWeig
         }
     }
 
-    let mut err_sum = 0.0f64;
+    // Weight non-background pixels 4x higher so background-only tricks don't fake 90%+
+    let mut weighted_err = 0.0f64;
+    let mut weight_sum = 0.0f64;
     for p in 0..total {
-        err_sum += (approx_rgb[p * 3] as f64 - pixels[p * 4] as f64).abs()
-            + (approx_rgb[p * 3 + 1] as f64 - pixels[p * 4 + 1] as f64).abs()
-            + (approx_rgb[p * 3 + 2] as f64 - pixels[p * 4 + 2] as f64).abs();
+        let tr = pixels[p * 4] as f64;
+        let tg = pixels[p * 4 + 1] as f64;
+        let tb = pixels[p * 4 + 2] as f64;
+        let bg_dist = ((tr - bg_r as f64).powi(2) + (tg - bg_g as f64).powi(2) + (tb - bg_b as f64).powi(2)).sqrt();
+        let px_weight = if bg_dist > 25.0 { 4.0 } else { 1.0 };
+
+        let diff = ((approx_rgb[p * 3] as f64 - tr).abs()
+            + (approx_rgb[p * 3 + 1] as f64 - tg).abs()
+            + (approx_rgb[p * 3 + 2] as f64 - tb).abs()) / (3.0 * 255.0);
+
+        weighted_err += diff * px_weight;
+        weight_sum += px_weight;
     }
-    let max_err = (total as f64) * 3.0 * 255.0;
-    let score = (1.0 - (err_sum / max_err.max(1.0))).clamp(0.0, 1.0);
+    let score = (1.0 - (weighted_err / weight_sum.max(1.0))).clamp(0.0, 1.0);
 
     let min_area = ((total as f64) * 0.0015).round().max(16.0) as usize;
     let mut svg = format!(
